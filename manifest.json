@@ -10,8 +10,7 @@
     "scripting",
     "contextMenus",
     "storage",
-    "tts",
-    "offscreen"
+    "tts"
   ],
   "background": {
     "service_worker": "background.js"
@@ -34,15 +33,15 @@
   "commands": {
     "read-selection": {
       "suggested_key": {
-        "default": "Ctrl+Shift+8"
+        "default": "Alt+R"
       },
-      "description": "Прочитать выделенный текст"
+      "description": "Читать выделение / пауза / продолжить"
     },
     "stop-reading": {
       "suggested_key": {
-        "default": "Ctrl+Shift+9"
+        "default": "Alt+S"
       },
-      "description": "Остановить чтение"
+      "description": "Остановить / продолжить с места остановки"
     }
   }
 }

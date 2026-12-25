@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <main class="app">
+  <main class="app" inert>
     <header class="header">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
@@ -69,7 +69,7 @@
       <details class="advanced" id="advanced">
         <summary>Больше настроек <span aria-hidden="true">⌄</span></summary>
         <div class="advanced-content">
-          <div class="select-grid"><div class="field"><label for="lang">Язык текста</label><select id="lang"><option value="auto">Автоопределение</option><option value="ru-RU">Русский</option><option value="en-US">English</option><option value="hy-AM">Հայերեն</option></select></div><div class="field"><label for="engine">Речевой движок</label><select id="engine"><option value="auto">Автоматически</option><option value="chrome">Chrome TTS</option><option value="web">Web Speech</option></select></div></div>
+          <div class="field"><label for="lang">Язык текста</label><select id="lang"><option value="auto">Автоопределение</option><option value="ru-RU">Русский</option><option value="en-US">English</option><option value="hy-AM">Հայերեն</option></select></div>
           <div class="field"><label for="voice">Голос</label><select id="voice"><option value="auto">Автовыбор</option></select></div>
           <p class="voice-hint" id="voiceHint">Доступность голосов зависит от системы.</p>
           <div class="select-grid slider-grid"><div><div class="slider-head"><label for="pitch">Высота тона</label><output id="pitchValue" for="pitch">1.0</output></div><input id="pitch" type="range" min="0.5" max="2" step="0.1" value="1"></div><div><div class="slider-head"><label for="volume">Громкость</label><output id="volumeValue" for="volume">100%</output></div><input id="volume" type="range" min="0" max="1" step="0.05" value="1"></div></div>
@@ -84,7 +84,7 @@
       </details>
     </section>
 
-    <footer><span>Выделите текст → правая кнопка → «Прочитать»</span><span><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>8</kbd></span></footer>
+    <footer><span>Выделите текст → правая кнопка → «Прочитать»</span><span><kbd id="keyRead">…</kbd> читать / пауза · <kbd id="keyStop">…</kbd> стоп / дальше</span><button id="editShortcuts" class="saved-load" type="button">Изменить клавиши</button></footer>
   </main>
   <script src="popup.js"></script>
 </body>

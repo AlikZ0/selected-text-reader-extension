@@ -4,7 +4,8 @@ let voices = [];
 let currentStatus = { status: 'idle', index: 0, total: 0 };
 let library = [];
 let statusTimer;
-const inputIds = ['rate', 'pitch', 'volume', 'lang', 'engine', 'voice', 'theme'];
+let savedVoice = 'auto';
+const inputIds = ['rate', 'pitch', 'volume', 'lang', 'voice', 'theme'];
 
 async function call(type, data = {}) {
   const response = await chrome.runtime.sendMessage({ type, ...data });
@@ -72,44 +73,55 @@ function updateControls() {
   updateTextStats();
 }
 
-function renderVoices(selected = 'auto') {
-  const engine = $('engine').value;
+function renderVoices() {
   const lang = $('lang').value;
-  const filtered = voices.filter(v => engine === 'auto' || engine === v.engine)
-    .sort((a, b) => {
-      const pref = v => lang === 'auto' ? 0 : (v.lang || '').startsWith(lang.slice(0, 2)) ? -1 : 0;
-      return pref(a) - pref(b) || a.label.localeCompare(b.label);
-    });
+  const sorted = [...voices].sort((a, b) => {
+    const pref = v => lang === 'auto' ? 0 : (v.lang || '').startsWith(lang.slice(0, 2)) ? -1 : 0;
+    return pref(a) - pref(b) || a.label.localeCompare(b.label);
+  });
   const dropdown = $('voice');
   dropdown.replaceChildren(new Option('Автовыбор голоса', 'auto'));
-  filtered.forEach(v => dropdown.add(new Option(`${v.label} · ${v.lang || '?'} (${v.engine === 'web' ? 'Web' : 'Chrome'})`, v.id)));
-  dropdown.value = filtered.some(v => v.id === selected) ? selected : 'auto';
-  $('voiceHint').textContent = filtered.length
-    ? `Найдено голосов: ${filtered.length}. Армянский доступен только при наличии подходящего голоса.`
-    : 'Голоса не обнаружены. На Linux может потребоваться речевой движок.';
+  sorted.forEach(v => dropdown.add(new Option(`${v.label} · ${v.lang || '?'}${v.remote ? ' · сетевой' : ''}`, v.id)));
+  // Keep a saved voice that is temporarily missing.
+  if (savedVoice !== 'auto' && !sorted.some(v => v.id === savedVoice)) {
+    dropdown.add(new Option(`${savedVoice.replace(/^chrome:/, '')} · сейчас недоступен`, savedVoice));
+  }
+  dropdown.value = savedVoice;
+  $('voiceHint').textContent = sorted.length
+    ? `Найдено голосов: ${sorted.length}. Армянский доступен только при наличии подходящего голоса.` +
+      (sorted.some(v => v.remote) ? ' Сетевой голос передаёт текст своему поставщику; автовыбор берёт локальный, если он есть.' : '')
+    : 'Голоса не найдены. Установите голос в настройках речи вашей системы.';
 }
 
-function settingsPayload() {
-  return {
-    rate: Number($('rate').value), pitch: Number($('pitch').value),
-    volume: Number($('volume').value), lang: $('lang').value,
-    engine: $('engine').value, voiceId: $('voice').value, theme: $('theme').value
-  };
+async function saveSetting(id) {
+  const value = $(id).value;
+  const settings = id === 'voice' ? { voiceId: value } :
+    { [id]: ['rate', 'pitch', 'volume'].includes(id) ? Number(value) : value };
+  await call('SAVE_SETTINGS', { settings });
 }
 
-async function saveSettings() {
-  await call('SAVE_SETTINGS', { settings: settingsPayload() });
+async function showShortcuts() {
+  const commands = await chrome.commands.getAll();
+  const key = name => commands.find(c => c.name === name)?.shortcut || 'не назначено';
+  $('keyRead').textContent = key('read-selection');
+  $('keyStop').textContent = key('stop-reading');
+}
+
+// The page starts inert so that default values cannot be changed or saved before the real ones load.
+function unlock() {
+  document.querySelector('.app').inert = false;
 }
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme === 'system' ? '' : theme;
 }
 
-async function readFromPage(type) {
+async function readFromPage(type, automatic = false) {
   const button = $(type === 'GET_SELECTION' ? 'getSelection' : 'getArticle');
   button.disabled = true;
   try {
     const { text } = await call(type);
+    if (automatic && textarea.value) return; // The user has already started typing.
     if (!text) {
       feedback('Выделение пустое. Выделите нужный текст на странице.');
       return;
@@ -125,17 +137,14 @@ async function playerAction(type, extra = {}) {
   const button = type === 'SPEAK' ? $('play') : null;
   if (button) button.disabled = true;
   try {
-    if (type === 'SPEAK') {
-      await saveSettings();
-      extra.text = textarea.value;
-    }
+    if (type === 'SPEAK') extra.text = textarea.value;
     const answer = await call(type, extra);
     renderReading(answer.reading);
     const messages = {
       SPEAK: 'Чтение начато.', PAUSE: 'Чтение приостановлено.', RESUME: 'Чтение продолжено.',
       STOP: 'Чтение остановлено.', SEEK: 'Переключено на другой фрагмент.'
     };
-    feedback(messages[type]);
+    feedback(messages[type] + (answer.remote ? ' Голос сетевой: текст передаётся его поставщику.' : ''));
   } catch (error) { feedback(error.message, true); }
   finally { if (button) button.disabled = false; }
 }
@@ -218,35 +227,53 @@ $('clearText').addEventListener('click', () => { textarea.value = ''; updateText
 for (const id of inputIds) {
   $(id).addEventListener('input', () => {
     if (id === 'theme') setTheme($('theme').value);
-    if (id === 'engine' || id === 'lang') renderVoices($('voice').value);
+    if (id === 'voice') savedVoice = $('voice').value;
+    if (id === 'lang') renderVoices();
     updateControls();
   });
-  $(id).addEventListener('change', () => saveSettings().catch(error => feedback(error.message, true)));
+  $(id).addEventListener('change', () => saveSetting(id).catch(error => feedback(error.message, true)));
 }
 document.querySelectorAll('.rate-presets button').forEach(button => {
   button.addEventListener('click', async () => {
     $('rate').value = button.dataset.rate;
     updateControls();
-    try { await saveSettings(); } catch (error) { feedback(error.message, true); }
+    try { await saveSetting('rate'); } catch (error) { feedback(error.message, true); }
   });
+});
+$('editShortcuts').addEventListener('click', () => {
+  chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }).catch(error => feedback(error.message, true));
 });
 
 async function init() {
   updateControls();
+  showShortcuts().catch(error => feedback(error.message, true));
+  let reading;
   try {
-    const [{ settings, voices: voiceList, reading }] = await Promise.all([call('GET_INFO'), loadLibrary()]);
-    voices = voiceList || [];
+    const [info] = await Promise.all([call('GET_INFO'), loadLibrary()]);
+    const { settings } = info;
+    ({ reading } = info);
+    voices = info.voices || [];
     for (const id of inputIds) if (id !== 'voice' && settings[id] !== undefined) $(id).value = settings[id];
-    renderVoices(settings.voiceId);
+    savedVoice = settings.voiceId;
+    renderVoices();
     setTheme(settings.theme);
     updateControls();
     renderReading(reading);
-    if (reading?.text) { textarea.value = reading.text; updateTextStats(); }
-    else await readFromPage('GET_SELECTION');
-  } catch (error) { feedback(error.message, true); }
-  statusTimer = window.setInterval(async () => {
-    try { const { reading } = await call('GET_STATUS'); renderReading(reading); }
-    catch { /* Worker can be briefly unavailable while Chromium restarts it. */ }
-  }, 900);
+  } catch (error) { feedback(error.message, true); return; }
+  finally {
+    unlock();
+    // Started before the page is asked for its text: a slow page must not freeze the progress.
+    statusTimer = window.setInterval(async () => {
+      try { const { reading } = await call('GET_STATUS'); renderReading(reading); }
+      catch { /* Worker can be briefly unavailable while Chromium restarts it. */ }
+    }, 900);
+  }
+  const active = ['playing', 'paused'].includes(reading?.status);
+  if (!active) await readFromPage('GET_SELECTION', true);
+  if (!textarea.value && reading?.text) {
+    textarea.value = reading.text;
+    if (!active) feedback('Нового выделения нет, показан последний прочитанный текст.');
+  }
+  updateTextStats();
 }
 init();
